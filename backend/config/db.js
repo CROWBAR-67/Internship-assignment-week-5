@@ -1,4 +1,12 @@
 const mongoose = require('mongoose');
+const dns = require('dns');
+
+// Prioritize IPv4 resolver and set reliable public DNS servers to resolve MongoDB Atlas SRV records
+dns.setServers(['1.1.1.1', '8.8.8.8']);
+if (dns.setDefaultResultOrder) {
+  dns.setDefaultResultOrder('ipv4first');
+}
+
 
 const connectDB = async () => {
   try {
@@ -17,3 +25,4 @@ const connectDB = async () => {
 };
 
 module.exports = connectDB;
+
