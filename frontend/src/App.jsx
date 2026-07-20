@@ -1,1213 +1,1286 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Package, 
-  Search, 
-  Filter, 
-  User, 
-  Calendar, 
-  MapPin, 
-  Phone, 
-  CheckCircle, 
-  Clock, 
-  Truck, 
-  Plus, 
-  X, 
-  AlertCircle, 
-  RefreshCw,
-  ShoppingBag,
-  Info,
-  DollarSign
-} from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from "react";
+import { api } from "./api";
+import {
+    MapPin,
+    ShoppingBag,
+    CheckCircle2,
+    Clock,
+    Truck,
+    User,
+    Plus,
+    Search,
+    Database,
+    RefreshCw,
+    AlertCircle,
+    XCircle,
+    ChefHat,
+    IndianRupee,
+    Trash2,
+    Settings,
+    Copy,
+    Check
+} from "lucide-react";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+// Premium Tech Items for Order Creation Form
+const MENU_ITEMS = [
+    { id: "headphones", name: "QuantumPro ANC Headphones", price: 14999, image: "/headphones.jpg", desc: "Studio-grade active noise cancelling over-ear headphones." },
+    { id: "keyboard", name: "AeroLite Mechanical Keyboard", price: 8499, image: "/keyboard.jpg", desc: "Sleek low-profile mechanical keyboard with hot-swappable switches." },
+    { id: "mouse", name: "NovaGrip Wireless Mouse", price: 4299, image: "/mouse.jpg", desc: "Ergonomic 16K DPI wireless gaming mouse." },
+    { id: "monitor", name: "ApexView 27\" Curved Monitor", price: 24999, image: "/monitor.jpg", desc: "27-inch QHD 144Hz curved monitor." },
+    { id: "charger", name: "ChargePad 3-in-1 Wireless Charger", price: 3499, image: "/charger.jpg", desc: "Fast-wireless charging stand for phone, watch, and earbuds." }
+];
+
+const CITIES = ["Delhi", "Mumbai", "Bengaluru", "Hyderabad", "Kolkata", "Chennai", "Pune", "Jaipur"];
+
+const STATUS_FLOW = ["Order Placed", "Preparing", "Out for Delivery", "Delivered"];
+
+const QUICK_COMBOS = [
+    {
+        name: "Pro Gaming Bundle",
+        city: "Mumbai",
+        address: "Flat 402, Sea Breeze Apartments, Bandra West",
+        items: [
+            { name: "AeroLite Mechanical Keyboard", quantity: 1, price: 8499 },
+            { name: "NovaGrip Wireless Mouse", quantity: 1, price: 4299 }
+        ]
+    },
+    {
+        name: "Developer Station",
+        city: "Bengaluru",
+        address: "32, 4th Cross, Indiranagar",
+        items: [
+            { name: "ApexView 27\" Curved Monitor", quantity: 1, price: 24999 },
+            { name: "AeroLite Mechanical Keyboard", quantity: 1, price: 8499 },
+            { name: "QuantumPro ANC Headphones", quantity: 1, price: 14999 }
+        ]
+    },
+    {
+        name: "Mobile Audio Pack",
+        city: "Delhi",
+        address: "H-12, Main Market, Rajouri Garden",
+        items: [
+            { name: "QuantumPro ANC Headphones", quantity: 1, price: 14999 },
+            { name: "ChargePad 3-in-1 Wireless Charger", quantity: 1, price: 3499 }
+        ]
+    }
+];
 
 function App() {
-  const [activeTab, setActiveTab] = useState('track'); // track, partner, admin
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  
-  // Admin View State
-  const [selectedOrder, setSelectedOrder] = useState(null);
-  const [cityFilter, setCityFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [isResetting, setIsResetting] = useState(false);
+    // Role selection: "customer", "partner", "admin"
+    const [role, setRole] = useState("customer");
+    const [orders, setOrders] = useState([]);
+    const [loading, setLoading] = useState(false);
+    const [selectedOrder, setSelectedOrder] = useState(null);
+    const [toast, setToast] = useState(null);
+    const [copiedId, setCopiedId] = useState(null);
 
-  // Status Update State (Admin/Partner)
-  const [updateStatus, setUpdateStatus] = useState('');
-  const [updateNotes, setUpdateNotes] = useState('');
-  const [updatePartnerName, setUpdatePartnerName] = useState('');
-  const [updatePartnerPhone, setUpdatePartnerPhone] = useState('');
+    // Filter states
+    const [filterCity, setFilterCity] = useState("All");
+    const [filterStatus, setFilterStatus] = useState("All");
+    const [searchTerm, setSearchTerm] = useState("");
 
-  // Create Order State
-  const [newOrderForm, setNewOrderForm] = useState({
-    customerName: '',
-    city: 'Mumbai',
-    deliveryAddress: '',
-    items: [{ name: '', quantity: 1, price: 99 }],
-    deliveryPartnerName: '',
-    deliveryPartnerPhone: ''
-  });
+    // Auto-refresh states
+    const [autoRefresh, setAutoRefresh] = useState(true);
+    const refreshTimer = useRef(null);
 
-  // Customer Tracking State
-  const [trackingId, setTrackingId] = useState('');
-  const [trackedOrder, setTrackedOrder] = useState(null);
-  const [trackingError, setTrackingError] = useState('');
-  const [isTrackingLoading, setIsTrackingLoading] = useState(false);
+    // Customer states
+    const [trackOrderId, setTrackOrderId] = useState("");
+    const [trackedOrder, setTrackedOrder] = useState(null);
+    const [newCustomerName, setNewCustomerName] = useState("");
+    const [newCity, setNewCity] = useState("Mumbai");
+    const [newAddress, setNewAddress] = useState("");
+    const [newItems, setNewItems] = useState({}); // { [itemId]: quantity }
 
-  // Delivery Partner View State
-  const [partnerCity, setPartnerCity] = useState('Mumbai');
-  const [partnerSelectedOrder, setPartnerSelectedOrder] = useState(null);
+    // Partner states
+    const [partnerCity, setPartnerCity] = useState("Mumbai");
+    const [partnerName, setPartnerName] = useState(localStorage.getItem("partnerName") || "");
 
-  // Toast Notification State
-  const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
+    // Admin updates state
+    const [adminStatusUpdate, setAdminStatusUpdate] = useState("");
+    const [adminPartnerUpdate, setAdminPartnerUpdate] = useState("");
 
-  // Polling intervals
-  const pollingRef = useRef(null);
-  const trackPollingRef = useRef(null);
+    // Notification Helper
+    const showToast = (message, type = "info") => {
+        setToast({ message, type });
+        setTimeout(() => setToast(null), 4000);
+    };
 
-  const CITIES = ['Mumbai', 'Delhi', 'Bangalore', 'Kolkata', 'Chennai', 'Hyderabad', 'Pune', 'Jaipur'];
-  const STATUSES = ['Pending', 'Dispatched', 'Out for Delivery', 'Delivered', 'Cancelled'];
+    // Copy to clipboard helper
+    const handleCopy = (text) => {
+        navigator.clipboard.writeText(text);
+        setCopiedId(text);
+        showToast(`Copied Order ID: ${text}`, "success");
+        setTimeout(() => setCopiedId(null), 2000);
+    };
 
-  // Show toast utility
-  const showToast = (message, type = 'success') => {
-    setToast({ show: true, message, type });
-    setTimeout(() => {
-      setToast(prev => ({ ...prev, show: false }));
-    }, 4000);
-  };
+    // Fetch Orders from DB
+    const fetchOrders = useCallback(async () => {
+        try {
+            // Fetch all for admin or filtered
+            const filters = {
+                city: filterCity,
+                status: filterStatus,
+                search: searchTerm
+            };
+            const data = await api.getOrders(filters);
+            setOrders(data);
 
-  // Fetch all orders (used by Admin and Partner views)
-  const fetchOrders = async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      let url = `${API_BASE_URL}/orders`;
-      const params = new URLSearchParams();
-      if (cityFilter && activeTab === 'admin') params.append('city', cityFilter);
-      if (statusFilter && activeTab === 'admin') params.append('status', statusFilter);
-      if (searchQuery && activeTab === 'admin') params.append('search', searchQuery);
-      
-      if (activeTab === 'partner') {
-        params.append('city', partnerCity);
-      }
+            // Keep selected order state updated with latest data
+            if (selectedOrder) {
+                const updatedSelected = data.find(o => o._id === selectedOrder._id || o.orderId === selectedOrder.orderId);
+                if (updatedSelected) {
+                    setSelectedOrder(updatedSelected);
+                }
+            }
 
-      if (params.toString()) {
-        url += `?${params.toString()}`;
-      }
-
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('Failed to fetch orders');
-      const data = await res.json();
-      setOrders(data);
-      
-      // Update selected order details if open
-      if (selectedOrder) {
-        const updated = data.find(o => o.orderId === selectedOrder.orderId);
-        if (updated) setSelectedOrder(updated);
-      }
-      if (partnerSelectedOrder) {
-        const updated = data.find(o => o.orderId === partnerSelectedOrder.orderId);
-        if (updated) setPartnerSelectedOrder(updated);
-      }
-      setError('');
-    } catch (err) {
-      console.error(err);
-      setError('Could not connect to the backend server. Please verify if it is running.');
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  };
-
-  // Track order specifically (Customer view)
-  const trackOrder = async (id, silent = false) => {
-    if (!id) return;
-    if (!silent) setIsTrackingLoading(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/orders/${id.trim()}`);
-      if (!res.ok) {
-        if (res.status === 404) {
-          throw new Error('No order found with this ID. Please check the spelling.');
+            // Keep customer tracked order updated
+            if (trackedOrder) {
+                const updatedTracked = data.find(o => o.orderId === trackedOrder.orderId);
+                if (updatedTracked) {
+                    setTrackedOrder(updatedTracked);
+                }
+            }
+        } catch (err) {
+            console.error("Error fetching orders:", err);
+            // Don't show toast on auto-poll to prevent spam
+            if (!autoRefresh) {
+                showToast("Failed to fetch orders from server", "error");
+            }
         }
-        throw new Error('Error fetching order details');
-      }
-      const data = await res.json();
-      setTrackedOrder(data);
-      setTrackingError('');
-    } catch (err) {
-      setTrackedOrder(null);
-      setTrackingError(err.message);
-    } finally {
-      if (!silent) setIsTrackingLoading(false);
-    }
-  };
+    }, [filterCity, filterStatus, searchTerm, selectedOrder, trackedOrder, autoRefresh]);
 
-  // Trigger manual tracking
-  const handleTrackSubmit = (e) => {
-    e.preventDefault();
-    trackOrder(trackingId);
-  };
+    // Setup periodic refresh
+    useEffect(() => {
+        fetchOrders();
+        if (autoRefresh) {
+            refreshTimer.current = setInterval(() => {
+                fetchOrders();
+            }, 8000);
+        }
+        return () => {
+            if (refreshTimer.current) clearInterval(refreshTimer.current);
+        };
+    }, [autoRefresh, fetchOrders]);
 
-  // Start polling when on tracking view
-  useEffect(() => {
-    if (activeTab === 'track' && trackedOrder) {
-      // Clear previous timer
-      if (trackPollingRef.current) clearInterval(trackPollingRef.current);
-      
-      // Poll if not terminal status
-      if (trackedOrder.status !== 'Delivered' && trackedOrder.status !== 'Cancelled') {
-        trackPollingRef.current = setInterval(() => {
-          trackOrder(trackedOrder.orderId, true);
-        }, 5000);
-      }
-    } else {
-      if (trackPollingRef.current) {
-        clearInterval(trackPollingRef.current);
-        trackPollingRef.current = null;
-      }
-    }
+    // Track an order manually (Customer View)
+    const handleTrackOrder = async (e) => {
+        if (e) e.preventDefault();
+        if (!trackOrderId.trim()) {
+            showToast("Please enter an Order ID", "warning");
+            return;
+        }
 
-    return () => {
-      if (trackPollingRef.current) clearInterval(trackPollingRef.current);
+        setLoading(true);
+        try {
+            const data = await api.getOrder(trackOrderId.trim());
+            setTrackedOrder(data);
+            showToast("Order tracked successfully!", "success");
+        } catch (err) {
+            showToast(err.message || "Order not found", "error");
+            setTrackedOrder(null);
+        } finally {
+            setLoading(false);
+        }
     };
-  }, [activeTab, trackedOrder?.orderId, trackedOrder?.status]);
 
-  // Handle auto-refresh for Dashboards
-  useEffect(() => {
-    if (activeTab === 'admin' || activeTab === 'partner') {
-      fetchOrders();
-      
-      // Setup interval
-      if (pollingRef.current) clearInterval(pollingRef.current);
-      pollingRef.current = setInterval(() => {
-        fetchOrders(true);
-      }, 5000);
-    } else {
-      if (pollingRef.current) {
-        clearInterval(pollingRef.current);
-        pollingRef.current = null;
-      }
-    }
-
-    return () => {
-      if (pollingRef.current) clearInterval(pollingRef.current);
-    };
-  }, [activeTab, cityFilter, statusFilter, searchQuery, partnerCity]);
-
-  // Handle updating status (Admin or Partner)
-  const handleStatusUpdate = async (orderId, role = 'Admin') => {
-    try {
-      const notes = updateNotes.trim() || `Status updated to ${updateStatus} by ${role}.`;
-      
-      const payload = {
-        status: updateStatus,
-        updatedBy: `${role}${updatePartnerName ? ` - ${updatePartnerName}` : ''}`,
-        notes
-      };
-
-      if (updatePartnerName) payload.deliveryPartnerName = updatePartnerName;
-      if (updatePartnerPhone) payload.deliveryPartnerPhone = updatePartnerPhone;
-
-      const res = await fetch(`${API_BASE_URL}/orders/${orderId}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      if (!res.ok) throw new Error('Failed to update status');
-      
-      const updatedOrder = await res.json();
-      
-      // Update states
-      if (selectedOrder && selectedOrder.orderId === orderId) {
-        setSelectedOrder(updatedOrder);
-      }
-      if (partnerSelectedOrder && partnerSelectedOrder.orderId === orderId) {
-        setPartnerSelectedOrder(updatedOrder);
-      }
-      if (trackedOrder && trackedOrder.orderId === orderId) {
-        setTrackedOrder(updatedOrder);
-      }
-      
-      showToast(`Order ${orderId} updated to ${updateStatus}!`, 'success');
-      
-      // Reset status fields
-      setUpdateNotes('');
-      
-      // Refetch
-      fetchOrders(true);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  };
-
-  // Admin resetting Database
-  const handleResetDB = async () => {
-    if (!window.confirm('Are you sure you want to reset the database to default Indian sample orders? This will overwrite all custom updates.')) return;
-    setIsResetting(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/orders/reset`, { method: 'POST' });
-      if (!res.ok) throw new Error('Reset failed');
-      const data = await res.json();
-      showToast(data.message, 'success');
-      setSelectedOrder(null);
-      fetchOrders();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setIsResetting(false);
-    }
-  };
-
-  // Create Order handling
-  const handleCreateOrder = async (e) => {
-    e.preventDefault();
-    try {
-      // Validate items
-      const validItems = newOrderForm.items.filter(i => i.name.trim() && i.price > 0 && i.quantity > 0);
-      if (validItems.length === 0) {
-        showToast('Please add at least one item with a name, valid price, and quantity.', 'error');
-        return;
-      }
-
-      const payload = {
-        customerName: newOrderForm.customerName,
-        city: newOrderForm.city,
-        deliveryAddress: newOrderForm.deliveryAddress,
-        items: validItems,
-        deliveryPartnerName: newOrderForm.deliveryPartnerName,
-        deliveryPartnerPhone: newOrderForm.deliveryPartnerPhone
-      };
-
-      const res = await fetch(`${API_BASE_URL}/orders`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      if (!res.ok) throw new Error('Failed to create order');
-      const data = await res.json();
-      
-      showToast(`Order created successfully: ${data.orderId}`, 'success');
-      setIsCreateModalOpen(false);
-      
-      // Reset form
-      setNewOrderForm({
-        customerName: '',
-        city: 'Mumbai',
-        deliveryAddress: '',
-        items: [{ name: '', quantity: 1, price: 99 }],
-        deliveryPartnerName: '',
-        deliveryPartnerPhone: ''
-      });
-
-      // Refresh orders
-      fetchOrders();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  };
-
-  // Helper to add item row in Create Order Form
-  const addFormItem = () => {
-    setNewOrderForm(prev => ({
-      ...prev,
-      items: [...prev.items, { name: '', quantity: 1, price: 99 }]
-    }));
-  };
-
-  // Helper to remove item row
-  const removeFormItem = (index) => {
-    setNewOrderForm(prev => ({
-      ...prev,
-      items: prev.items.filter((_, i) => i !== index)
-    }));
-  };
-
-  // Helper to change individual item property
-  const handleItemChange = (index, field, value) => {
-    setNewOrderForm(prev => {
-      const items = [...prev.items];
-      items[index] = { ...items[index], [field]: value };
-      return { ...prev, items };
-    });
-  };
-
-  // Initialize status fields when selected order changes
-  useEffect(() => {
-    if (selectedOrder) {
-      setUpdateStatus(selectedOrder.status);
-      setUpdatePartnerName(selectedOrder.deliveryPartner?.name || '');
-      setUpdatePartnerPhone(selectedOrder.deliveryPartner?.phone || '');
-    }
-  }, [selectedOrder]);
-
-  useEffect(() => {
-    if (partnerSelectedOrder) {
-      setUpdateStatus(partnerSelectedOrder.status);
-      setUpdatePartnerName(partnerSelectedOrder.deliveryPartner?.name || '');
-      setUpdatePartnerPhone(partnerSelectedOrder.deliveryPartner?.phone || '');
-    }
-  }, [partnerSelectedOrder]);
-
-  // Utility to style status badges
-  const getStatusBadgeClass = (status) => {
-    switch (status) {
-      case 'Pending': return 'badge pending';
-      case 'Dispatched': return 'badge dispatched';
-      case 'Out for Delivery': return 'badge out-for-delivery';
-      case 'Delivered': return 'badge delivered';
-      case 'Cancelled': return 'badge cancelled';
-      default: return 'badge';
-    }
-  };
-
-  // Calculate order metrics
-  const getMetrics = () => {
-    const total = orders.length;
-    const pending = orders.filter(o => o.status === 'Pending').length;
-    const dispatched = orders.filter(o => o.status === 'Dispatched').length;
-    const outForDelivery = orders.filter(o => o.status === 'Out for Delivery').length;
-    const delivered = orders.filter(o => o.status === 'Delivered').length;
-    const cancelled = orders.filter(o => o.status === 'Cancelled').length;
-    return { total, pending, dispatched, outForDelivery, delivered, cancelled };
-  };
-
-  const metrics = getMetrics();
-
-  return (
-    <div className="app">
-      {/* Toast Notification */}
-      {toast.show && (
-        <div className={`toast ${toast.type}`}>
-          {toast.type === 'success' ? <CheckCircle size={20} /> : <AlertCircle size={20} />}
-          <span>{toast.message}</span>
-        </div>
-      )}
-
-      {/* Header */}
-      <header className="header">
-        <div className="logo-section">
-          <Package className="logo-icon" size={28} />
-          <span className="logo-text">IndiaExpress Tracker</span>
-        </div>
-
-        <nav className="nav-tabs">
-          <button 
-            className={`nav-tab ${activeTab === 'track' ? 'active' : ''}`}
-            onClick={() => setActiveTab('track')}
-          >
-            <Search size={16} /> Track Order
-          </button>
-          <button 
-            className={`nav-tab ${activeTab === 'partner' ? 'active' : ''}`}
-            onClick={() => setActiveTab('partner')}
-          >
-            <Truck size={16} /> Delivery Partner
-          </button>
-          <button 
-            className={`nav-tab ${activeTab === 'admin' ? 'active' : ''}`}
-            onClick={() => setActiveTab('admin')}
-          >
-            <User size={16} /> Admin Panel
-          </button>
-        </nav>
-      </header>
-
-      {/* Main Content */}
-      <main className="main-content">
-        
-        {/* VIEW 1: CUSTOMER TRACKING */}
-        {activeTab === 'track' && (
-          <div className="tracker-container">
-            <div className="tracker-card">
-              <div className="tracker-hero">
-                <h1>Live Package Tracker</h1>
-                <p>Track your shipment instantly across major Indian hubs</p>
-              </div>
-
-              <form onSubmit={handleTrackSubmit} className="tracker-search-box">
-                <input 
-                  type="text" 
-                  placeholder="Enter Indian Order ID (e.g. DEL-DEL-1002)" 
-                  value={trackingId}
-                  onChange={(e) => setTrackingId(e.target.value)}
-                  required
-                />
-                <button type="submit" className="btn btn-primary" disabled={isTrackingLoading}>
-                  {isTrackingLoading ? <RefreshCw size={18} className="spin" /> : 'Track'}
-                </button>
-              </form>
-
-              {trackingError && (
-                <div style={{ color: 'var(--accent-red)', backgroundColor: 'rgba(239, 68, 68, 0.1)', padding: '1rem', borderRadius: 'var(--radius-sm)', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-                  <AlertCircle size={18} />
-                  <span>{trackingError}</span>
-                </div>
-              )}
-
-              {trackedOrder ? (
-                <div className="active-tracker">
-                  <div className="tracker-header-info">
-                    <div>
-                      <div className="tracker-title">{trackedOrder.orderId}</div>
-                      <div className="tracker-city">Origin/Destination City: <strong>{trackedOrder.city}</strong></div>
-                    </div>
-                    <div>
-                      <span className={getStatusBadgeClass(trackedOrder.status)}>
-                        {trackedOrder.status}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Visual Simulation Map */}
-                  {(trackedOrder.status === 'Dispatched' || trackedOrder.status === 'Out for Delivery' || trackedOrder.status === 'Delivered') && (
-                    <div className="delivery-map-sim">
-                      <div className="map-grid-line" style={{ width: '100%', height: '1px', top: '40%' }}></div>
-                      <div className="map-grid-line" style={{ width: '100%', height: '1px', top: '70%' }}></div>
-                      <div className="map-grid-line" style={{ height: '100%', width: '1px', left: '40%' }}></div>
-                      <div className="map-road" style={{ height: '12px', width: '90%', left: '5%', top: '40%' }}></div>
-                      <div className="map-road" style={{ width: '12px', height: '50px', left: '40%', top: '40%' }}></div>
-                      <div className="map-road" style={{ height: '12px', width: '90%', left: '5%', top: '70%' }}></div>
-                      
-                      <div className="map-marker" style={{ left: '8%', top: '22%' }}>
-                        <div className="map-marker-pin" style={{ backgroundColor: 'var(--primary)' }}></div>
-                        <span className="map-marker-label">Warehouse</span>
-                      </div>
-                      
-                      <div className="map-marker" style={{ left: '80%', top: '52%' }}>
-                        <div className="map-marker-pin" style={{ backgroundColor: 'var(--accent-green)' }}></div>
-                        <span className="map-marker-label">Home</span>
-                      </div>
-
-                      {trackedOrder.status !== 'Delivered' && (
-                        <div className="map-delivery-car">
-                          <Truck size={12} style={{ color: '#fff' }} />
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Tracking Details Grid */}
-                  <div className="tracker-grid-info">
-                    <div className="tracker-info-block">
-                      <span>Recipient</span>
-                      <p>{trackedOrder.customerName}</p>
-                    </div>
-                    <div className="tracker-info-block">
-                      <span>Delivery Address</span>
-                      <p>{trackedOrder.deliveryAddress}</p>
-                    </div>
-                    <div className="tracker-info-block">
-                      <span>Delivery Agent</span>
-                      <p>{trackedOrder.deliveryPartner?.name ? `${trackedOrder.deliveryPartner.name} (${trackedOrder.deliveryPartner.phone})` : 'Awaiting Assignment'}</p>
-                    </div>
-                    <div className="tracker-info-block">
-                      <span>Total Amount</span>
-                      <p>₹{trackedOrder.totalAmount?.toLocaleString('en-IN')}</p>
-                    </div>
-                  </div>
-
-                  {/* Live updates ticker */}
-                  {(trackedOrder.status !== 'Delivered' && trackedOrder.status !== 'Cancelled') && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-                      <div className="live-pulse">
-                        <div className="pulse-dot"></div>
-                        <span>Live Updates Active (Auto-refreshing)</span>
-                      </div>
-                      <button onClick={() => trackOrder(trackedOrder.orderId)} className="btn btn-outline" style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}>
-                        <RefreshCw size={12} /> Sync Now
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Items Ordered List */}
-                  <div style={{ marginBottom: '2rem' }}>
-                    <h3 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <ShoppingBag size={16} /> Items Ordered
-                    </h3>
-                    <div style={{ backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: '0.75rem' }}>
-                      {trackedOrder.items?.map((item, idx) => (
-                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', paddingBottom: idx !== trackedOrder.items.length - 1 ? '0.5rem' : '0', borderBottom: idx !== trackedOrder.items.length - 1 ? '1px solid var(--border)' : 'none', marginBottom: idx !== trackedOrder.items.length - 1 ? '0.5rem' : '0' }}>
-                          <span>{item.name} x {item.quantity}</span>
-                          <strong>₹{(item.price * item.quantity).toLocaleString('en-IN')}</strong>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Status History Timeline */}
-                  <div className="customer-tracking-timeline">
-                    <h3 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <Clock size={16} /> Delivery Timeline
-                    </h3>
-                    <div className="timeline">
-                      {trackedOrder.statusHistory?.slice().reverse().map((history, idx) => {
-                        const isLatest = idx === 0;
-                        return (
-                          <div key={idx} className={`timeline-item ${isLatest ? 'active' : 'completed'}`}>
-                            <div className="timeline-badge"></div>
-                            <div className="timeline-content">
-                              <div className="timeline-header">
-                                <span className="timeline-title">{history.status}</span>
-                                <span className="timeline-time">
-                                  {new Date(history.timestamp).toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' })}
-                                </span>
-                              </div>
-                              <p className="timeline-desc">{history.notes}</p>
-                              <div className="timeline-updater">Updated by: {history.updatedBy}</div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                </div>
-              ) : (
-                <div style={{ textAlign: 'center', padding: '2rem 1rem', border: '1px dashed var(--border)', borderRadius: 'var(--radius-md)', color: 'var(--text-muted)' }}>
-                  <Package size={48} style={{ margin: '0 auto 1rem', opacity: 0.2 }} />
-                  <p>Enter an Order ID to begin tracking shipment.</p>
-                  <p style={{ fontSize: '0.8rem', marginTop: '0.5rem' }}>Try using <strong>DEL-DEL-1002</strong> or <strong>DEL-MUM-1001</strong> from the mock data</p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* VIEW 2: DELIVERY PARTNER VIEW */}
-        {activeTab === 'partner' && (
-          <div>
-            <div className="partner-view-header">
-              <h2>Delivery Agent Workspace</h2>
-              <p style={{ color: 'var(--text-secondary)' }}>Select your operating city to manage deliveries and update statuses live</p>
-            </div>
-
-            {/* City selection pills */}
-            <div className="partner-city-select">
-              <span style={{ fontSize: '0.9rem', fontWeight: '600' }}>Select Operating City:</span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                {CITIES.map(city => (
-                  <button 
-                    key={city}
-                    className={`city-pill ${partnerCity === city ? 'active' : ''}`}
-                    onClick={() => {
-                      setPartnerCity(city);
-                      setPartnerSelectedOrder(null);
-                    }}
-                  >
-                    {city}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="dashboard-layout">
-              {/* Left Column: Orders in City */}
-              <div className="orders-pane">
-                <div className="pane-header">
-                  <span className="pane-title">Active Orders in {partnerCity} ({orders.length})</span>
-                  <div className="live-pulse">
-                    <div className="pulse-dot"></div>
-                    <span>Auto-refreshing</span>
-                  </div>
-                </div>
-
-                {loading ? (
-                  <div style={{ padding: '3rem', textAlign: 'center' }}>
-                    <RefreshCw size={24} className="spin" style={{ margin: '0 auto 1rem' }} />
-                    <p style={{ color: 'var(--text-muted)' }}>Loading city shipments...</p>
-                  </div>
-                ) : orders.length === 0 ? (
-                  <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    <Package size={36} style={{ margin: '0 auto 1rem', opacity: 0.3 }} />
-                    <p>No active shipments found in {partnerCity}.</p>
-                  </div>
-                ) : (
-                  <div className="orders-list">
-                    {orders.map(order => (
-                      <div 
-                        key={order.orderId}
-                        className={`order-item ${partnerSelectedOrder?.orderId === order.orderId ? 'selected' : ''}`}
-                        onClick={() => setPartnerSelectedOrder(order)}
-                      >
-                        <div className="order-row-main">
-                          <span className="order-code">{order.orderId}</span>
-                          <span className={getStatusBadgeClass(order.status)}>{order.status}</span>
-                        </div>
-                        <div className="order-cust">
-                          <User size={13} /> {order.customerName}
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span className="order-meta-info" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                            <MapPin size={12} /> {order.deliveryAddress.substring(0, 45)}...
-                          </span>
-                          <strong className="order-price">₹{order.totalAmount?.toLocaleString('en-IN')}</strong>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Right Column: Update Status Form */}
-              <div className="details-pane">
-                {partnerSelectedOrder ? (
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.5rem' }}>
-                      <div>
-                        <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>{partnerSelectedOrder.orderId}</h3>
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Destination: {partnerSelectedOrder.city}</p>
-                      </div>
-                      <span className={getStatusBadgeClass(partnerSelectedOrder.status)}>{partnerSelectedOrder.status}</span>
-                    </div>
-
-                    <div style={{ backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: '1rem', marginBottom: '1.5rem', fontSize: '0.85rem' }}>
-                      <div style={{ marginBottom: '0.5rem' }}><strong>Recipient:</strong> {partnerSelectedOrder.customerName}</div>
-                      <div style={{ marginBottom: '0.5rem' }}><strong>Address:</strong> {partnerSelectedOrder.deliveryAddress}</div>
-                      <div><strong>Current Agent:</strong> {partnerSelectedOrder.deliveryPartner?.name ? `${partnerSelectedOrder.deliveryPartner.name} (${partnerSelectedOrder.deliveryPartner.phone})` : 'Unassigned'}</div>
-                    </div>
-
-                    {/* Agent Identification & Status update */}
-                    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1.5rem' }}>
-                      <h4 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '1rem' }}>Update Delivery Status</h4>
-                      
-                      <div className="form-group">
-                        <label className="form-label">Your Name *</label>
-                        <input 
-                          type="text" 
-                          placeholder="e.g. Ramesh Kumar"
-                          className="form-input" 
-                          value={updatePartnerName}
-                          onChange={(e) => setUpdatePartnerName(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="form-group">
-                        <label className="form-label">Your Phone *</label>
-                        <input 
-                          type="text" 
-                          placeholder="e.g. +91 99887 76655"
-                          className="form-input" 
-                          value={updatePartnerPhone}
-                          onChange={(e) => setUpdatePartnerPhone(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="form-group">
-                        <label className="form-label">New Status *</label>
-                        <select 
-                          className="select-input"
-                          style={{ width: '100%' }}
-                          value={updateStatus}
-                          onChange={(e) => setUpdateStatus(e.target.value)}
-                        >
-                          <option value="Dispatched">Dispatched (At City Hub)</option>
-                          <option value="Out for Delivery">Out for Delivery</option>
-                          <option value="Delivered">Delivered</option>
-                          <option value="Cancelled">Cancelled</option>
-                        </select>
-                      </div>
-
-                      <div className="form-group">
-                        <label className="form-label">Status Notes (Optional)</label>
-                        <input 
-                          type="text" 
-                          placeholder="e.g. Handed over to recipient. Signature verified."
-                          className="form-input" 
-                          value={updateNotes}
-                          onChange={(e) => setUpdateNotes(e.target.value)}
-                        />
-                      </div>
-
-                      <button 
-                        onClick={() => handleStatusUpdate(partnerSelectedOrder.orderId, 'Delivery Partner')}
-                        disabled={!updatePartnerName || !updatePartnerPhone}
-                        className="btn btn-primary"
-                        style={{ width: '100%', marginTop: '0.5rem' }}
-                      >
-                        Publish Update
-                      </button>
-                      {!updatePartnerName || !updatePartnerPhone ? (
-                        <p style={{ color: 'var(--accent-red)', fontSize: '0.75rem', marginTop: '0.5rem', textAlign: 'center' }}>
-                          * Please enter your name and phone number to submit updates.
-                        </p>
-                      ) : null}
-                    </div>
-
-                    {/* Simple timeline display */}
-                    <div style={{ marginTop: '2rem', borderTop: '1px solid var(--border)', paddingTop: '1.5rem' }}>
-                      <h4 style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: '0.75rem' }}>Activity Logs</h4>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                        {partnerSelectedOrder.statusHistory?.slice().reverse().map((log, index) => (
-                          <div key={index} style={{ fontSize: '0.8rem', padding: '0.5rem', backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border)', borderRadius: '4px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold' }}>
-                              <span>{log.status}</span>
-                              <span style={{ color: 'var(--text-muted)' }}>{new Date(log.timestamp).toLocaleTimeString()}</span>
-                            </div>
-                            <div style={{ color: 'var(--text-secondary)', marginTop: '0.15rem' }}>{log.notes}</div>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.15rem', fontStyle: 'italic' }}>By: {log.updatedBy}</div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="empty-details">
-                    <Info className="empty-icon" />
-                    <p>Select an order from the list to view specifications and dispatch tracking details.</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* VIEW 3: ADMIN PANEL */}
-        {activeTab === 'admin' && (
-          <div>
-            {/* Stats Summary Panel */}
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon-wrapper total"><Package size={22} /></div>
-                <div className="stat-info">
-                  <span className="stat-val">{metrics.total}</span>
-                  <span className="stat-lbl">Total Shipments</span>
-                </div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-icon-wrapper pending"><Clock size={22} /></div>
-                <div className="stat-info">
-                  <span className="stat-val">{metrics.pending}</span>
-                  <span className="stat-lbl">Pending</span>
-                </div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-icon-wrapper dispatched"><RefreshCw size={22} /></div>
-                <div className="stat-info">
-                  <span className="stat-val">{metrics.dispatched}</span>
-                  <span className="stat-lbl">Dispatched</span>
-                </div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-icon-wrapper out-delivery"><Truck size={22} /></div>
-                <div className="stat-info">
-                  <span className="stat-val">{metrics.outForDelivery}</span>
-                  <span className="stat-lbl">Out for Delivery</span>
-                </div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-icon-wrapper delivered"><CheckCircle size={22} /></div>
-                <div className="stat-info">
-                  <span className="stat-val">{metrics.delivered}</span>
-                  <span className="stat-lbl">Delivered</span>
-                </div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-icon-wrapper cancelled"><X size={22} /></div>
-                <div className="stat-info">
-                  <span className="stat-val">{metrics.cancelled}</span>
-                  <span className="stat-lbl">Cancelled</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Filter and reset header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
-              <h2>Operations Dashboard</h2>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button 
-                  onClick={() => setIsCreateModalOpen(true)}
-                  className="btn btn-primary"
-                >
-                  <Plus size={16} /> New Order
-                </button>
-                <button 
-                  onClick={handleResetDB}
-                  className="btn btn-secondary"
-                  disabled={isResetting}
-                >
-                  {isResetting ? <RefreshCw size={16} className="spin" /> : 'Reset & Seed DB'}
-                </button>
-              </div>
-            </div>
-
-            {/* Filters bar */}
-            <div className="controls-bar">
-              <div className="search-wrapper">
-                <Search className="search-icon" size={18} />
-                <input 
-                  type="text" 
-                  placeholder="Search by Order ID or Customer Name..."
-                  className="search-input"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
-
-              <div className="filter-selects">
-                <select 
-                  className="select-input"
-                  value={cityFilter}
-                  onChange={(e) => setCityFilter(e.target.value)}
-                >
-                  <option value="">All Indian Cities</option>
-                  {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-
-                <select 
-                  className="select-input"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                >
-                  <option value="">All Statuses</option>
-                  {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </div>
-            </div>
-
-            {/* Admin Grid Layout */}
-            <div className="dashboard-layout">
-              {/* Left Column: List of orders */}
-              <div className="orders-pane">
-                <div className="pane-header">
-                  <span className="pane-title">All Registered Orders ({orders.length})</span>
-                  <button onClick={() => fetchOrders()} className="btn btn-outline" style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem' }}>
-                    <RefreshCw size={14} /> Refresh
-                  </button>
-                </div>
-
-                {loading ? (
-                  <div style={{ padding: '4rem', textAlign: 'center' }}>
-                    <RefreshCw size={32} className="spin" style={{ margin: '0 auto 1rem' }} />
-                    <p style={{ color: 'var(--text-muted)' }}>Fetching live database streams...</p>
-                  </div>
-                ) : orders.length === 0 ? (
-                  <div style={{ padding: '4rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    <Package size={48} style={{ margin: '0 auto 1rem', opacity: 0.3 }} />
-                    <p>No matching orders found in the database.</p>
-                  </div>
-                ) : (
-                  <div className="orders-list">
-                    {orders.map(order => (
-                      <div 
-                        key={order.orderId}
-                        className={`order-item ${selectedOrder?.orderId === order.orderId ? 'selected' : ''}`}
-                        onClick={() => setSelectedOrder(order)}
-                      >
-                        <div className="order-row-main">
-                          <span className="order-code">{order.orderId}</span>
-                          <span className={getStatusBadgeClass(order.status)}>{order.status}</span>
-                        </div>
-                        <div className="order-cust">
-                          <User size={13} /> {order.customerName} ({order.city})
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span className="order-meta-info">
-                            Updated: {new Date(order.updatedAt).toLocaleTimeString()}
-                          </span>
-                          <strong className="order-price">₹{order.totalAmount?.toLocaleString('en-IN')}</strong>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Right Column: Order Detail & Actions Panel */}
-              <div className="details-pane">
-                {selectedOrder ? (
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.25rem' }}>
-                      <div>
-                        <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>{selectedOrder.orderId}</h3>
-                        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Created: {new Date(selectedOrder.createdAt).toLocaleString()}</p>
-                      </div>
-                      <span className={getStatusBadgeClass(selectedOrder.status)}>{selectedOrder.status}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', padding: '1rem', marginBottom: '1.5rem', fontSize: '0.85rem' }}>
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block' }}>Customer Name</span>
-                        <strong>{selectedOrder.customerName}</strong>
-                      </div>
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block' }}>Delivery Address</span>
-                        <strong>{selectedOrder.deliveryAddress} ({selectedOrder.city})</strong>
-                      </div>
-                      <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block' }}>Delivery Agent Assignee</span>
-                        <strong>
-                          {selectedOrder.deliveryPartner?.name 
-                            ? `${selectedOrder.deliveryPartner.name} (${selectedOrder.deliveryPartner.phone})`
-                            : 'Unassigned (No delivery partner currently tracking)'}
-                        </strong>
-                      </div>
-                    </div>
-
-                    {/* Order Items Table */}
-                    <div style={{ marginBottom: '1.5rem' }}>
-                      <h4 style={{ fontSize: '0.9rem', fontWeight: 700, marginBottom: '0.5rem' }}>Product Breakdowns</h4>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                        <thead>
-                          <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', textAlign: 'left' }}>
-                            <th style={{ padding: '0.35rem 0' }}>Item Name</th>
-                            <th style={{ padding: '0.35rem 0', textAlign: 'center' }}>Qty</th>
-                            <th style={{ padding: '0.35rem 0', textAlign: 'right' }}>Price</th>
-                            <th style={{ padding: '0.35rem 0', textAlign: 'right' }}>Subtotal</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {selectedOrder.items?.map((item, idx) => (
-                            <tr key={idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                              <td style={{ padding: '0.5rem 0' }}>{item.name}</td>
-                              <td style={{ padding: '0.5rem 0', textAlign: 'center' }}>{item.quantity}</td>
-                              <td style={{ padding: '0.5rem 0', textAlign: 'right' }}>₹{item.price?.toLocaleString('en-IN')}</td>
-                              <td style={{ padding: '0.5rem 0', textAlign: 'right' }}>₹{(item.price * item.quantity).toLocaleString('en-IN')}</td>
-                            </tr>
-                          ))}
-                          <tr>
-                            <td colSpan="3" style={{ padding: '0.5rem 0', fontWeight: 'bold', textAlign: 'right' }}>Total amount:</td>
-                            <td style={{ padding: '0.5rem 0', fontWeight: 'bold', textAlign: 'right', color: 'var(--accent-green)' }}>₹{selectedOrder.totalAmount?.toLocaleString('en-IN')}</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Update Section */}
-                    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1.25rem', marginBottom: '1.5rem' }}>
-                      <h4 style={{ fontSize: '0.9rem', fontWeight: 700, marginBottom: '1rem' }}>Dispatch & Status Controls</h4>
-
-                      <div className="form-group">
-                        <label className="form-label">Modify Status</label>
-                        <select 
-                          className="select-input"
-                          style={{ width: '100%' }}
-                          value={updateStatus}
-                          onChange={(e) => setUpdateStatus(e.target.value)}
-                        >
-                          {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </div>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                        <div className="form-group">
-                          <label className="form-label">Delivery Agent Name</label>
-                          <input 
-                            type="text" 
-                            className="form-input" 
-                            value={updatePartnerName} 
-                            onChange={(e) => setUpdatePartnerName(e.target.value)}
-                            placeholder="e.g. Ramesh Kumar"
-                          />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label">Delivery Agent Phone</label>
-                          <input 
-                            type="text" 
-                            className="form-input" 
-                            value={updatePartnerPhone} 
-                            onChange={(e) => setUpdatePartnerPhone(e.target.value)}
-                            placeholder="e.g. +91 9988776655"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="form-group">
-                        <label className="form-label">Activity Description / Dispatch Notes</label>
-                        <input 
-                          type="text" 
-                          className="form-input" 
-                          placeholder="e.g. Arrived at Delhi sorting hub"
-                          value={updateNotes}
-                          onChange={(e) => setUpdateNotes(e.target.value)}
-                        />
-                      </div>
-
-                      <button 
-                        onClick={() => handleStatusUpdate(selectedOrder.orderId, 'Admin')}
-                        className="btn btn-primary"
-                        style={{ width: '100%', marginTop: '0.25rem' }}
-                      >
-                        Apply Updates & Sync
-                      </button>
-                    </div>
-
-                    {/* Timeline */}
-                    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1.25rem' }}>
-                      <h4 style={{ fontSize: '0.9rem', fontWeight: 700, marginBottom: '0.75rem' }}>Tracking History Trace</h4>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                        {selectedOrder.statusHistory?.slice().reverse().map((log, index) => (
-                          <div key={index} style={{ fontSize: '0.78rem', padding: '0.5rem', backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border)', borderRadius: '4px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold' }}>
-                              <span>{log.status}</span>
-                              <span style={{ color: 'var(--text-muted)' }}>
-                                {new Date(log.timestamp).toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                              </span>
-                            </div>
-                            <div style={{ color: 'var(--text-secondary)', marginTop: '0.15rem' }}>{log.notes}</div>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.15rem', fontStyle: 'italic' }}>Modified By: {log.updatedBy}</div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="empty-details">
-                    <Info className="empty-icon" />
-                    <p>Select any shipment from the table to manage assignees, dispatch notes, and transitions.</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-      </main>
-
-      {/* CREATE ORDER MODAL (ADMIN) */}
-      {isCreateModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <button className="modal-close" onClick={() => setIsCreateModalOpen(false)}>
-              <X size={20} />
-            </button>
-            <h3 className="modal-title">Register New Shipment</h3>
+    // Place an Order (Customer View)
+    const handlePlaceOrder = async (e) => {
+        e.preventDefault();
+        if (!newCustomerName.trim()) {
+            showToast("Please enter your name", "warning");
+            return;
+        }
+        if (!newAddress.trim()) {
+            showToast("Please enter your delivery address", "warning");
+            return;
+        }
+
+        // Build items array
+        const selectedItems = [];
+        Object.entries(newItems).forEach(([itemId, qty]) => {
+            if (qty > 0) {
+                const item = MENU_ITEMS.find(m => m.id === itemId);
+                if (item) {
+                    selectedItems.push({
+                        name: item.name,
+                        quantity: qty,
+                        price: item.price
+                    });
+                }
+            }
+        });
+
+        if (selectedItems.length === 0) {
+            showToast("Please add at least one item to your order", "warning");
+            return;
+        }
+
+        setLoading(true);
+        try {
+            const orderPayload = {
+                customerName: newCustomerName,
+                city: newCity,
+                deliveryAddress: newAddress,
+                items: selectedItems,
+                status: "Order Placed"
+            };
+
+            const newOrder = await api.createOrder(orderPayload);
+            showToast(`Order placed successfully! ID: ${newOrder.orderId}`, "success");
             
-            <form onSubmit={handleCreateOrder}>
-              <div className="form-group">
-                <label className="form-label">Customer Full Name *</label>
-                <input 
-                  type="text" 
-                  className="form-input" 
-                  required 
-                  placeholder="e.g. Rajesh Patel"
-                  value={newOrderForm.customerName}
-                  onChange={(e) => setNewOrderForm(prev => ({ ...prev, customerName: e.target.value }))}
-                />
-              </div>
+            // Set tracking ID immediately for tracking view
+            setTrackOrderId(newOrder.orderId);
+            setTrackedOrder(newOrder);
 
-              <div className="form-group">
-                <label className="form-label">Select City Hub *</label>
-                <select 
-                  className="select-input" 
-                  style={{ width: '100%' }}
-                  value={newOrderForm.city}
-                  onChange={(e) => setNewOrderForm(prev => ({ ...prev, city: e.target.value }))}
-                >
-                  {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
+            // Reset form
+            setNewCustomerName("");
+            setNewAddress("");
+            setNewItems({});
+            
+            // Refresh main order list
+            fetchOrders();
+        } catch (err) {
+            showToast(err.message || "Failed to place order", "error");
+        } finally {
+            setLoading(false);
+        }
+    };
 
-              <div className="form-group">
-                <label className="form-label">Delivery Address *</label>
-                <input 
-                  type="text" 
-                  className="form-input" 
-                  required 
-                  placeholder="e.g. 102, Silicon Heights, Bandra East"
-                  value={newOrderForm.deliveryAddress}
-                  onChange={(e) => setNewOrderForm(prev => ({ ...prev, deliveryAddress: e.target.value }))}
-                />
-              </div>
+    // Populate a quick combo
+    const applyCombo = (combo) => {
+        setNewCity(combo.city);
+        setNewAddress(combo.address);
+        
+        const itemsMap = {};
+        combo.items.forEach(comboItem => {
+            const menuItem = MENU_ITEMS.find(m => m.name === comboItem.name);
+            if (menuItem) {
+                itemsMap[menuItem.id] = comboItem.quantity;
+            }
+        });
+        setNewItems(itemsMap);
+        showToast(`Applied ${combo.name} combo!`, "info");
+    };
 
-              {/* Items Section */}
-              <div style={{ marginBottom: '1.25rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <label className="form-label" style={{ marginBottom: 0 }}>Package Contents *</label>
-                  <button type="button" onClick={addFormItem} className="btn btn-outline" style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}>
-                    + Add Item
-                  </button>
+    // Increment / Decrement menu item count
+    const adjustItemQty = (id, delta) => {
+        setNewItems(prev => {
+            const current = prev[id] || 0;
+            const updated = Math.max(0, current + delta);
+            return { ...prev, [id]: updated };
+        });
+    };
+
+    // Seed Database
+    const handleSeedDB = async () => {
+        setLoading(true);
+        try {
+            const result = await api.seedOrders();
+            showToast(result.message || "Database seeded successfully!", "success");
+            fetchOrders();
+            // Clear tracking if no longer existing
+            setTrackedOrder(null);
+            setSelectedOrder(null);
+        } catch (err) {
+            showToast("Failed to seed database: " + err.message, "error");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // Update Status / Delivery Partner (Admin View)
+    const handleAdminUpdate = async (orderIdToUpdate) => {
+        if (!adminStatusUpdate && !adminPartnerUpdate) {
+            showToast("No updates specified", "warning");
+            return;
+        }
+
+        setLoading(true);
+        try {
+            const payload = {};
+            if (adminStatusUpdate) payload.status = adminStatusUpdate;
+            if (adminPartnerUpdate !== undefined) payload.deliveryPartnerName = adminPartnerUpdate;
+
+            const updated = await api.updateOrder(orderIdToUpdate, payload);
+            showToast(`Order ${updated.orderId} updated!`, "success");
+            
+            // Refresh data
+            fetchOrders();
+        } catch (err) {
+            showToast("Failed to update order: " + err.message, "error");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // Delete Order (Admin View)
+    const handleAdminDelete = async (orderIdToDelete) => {
+        if (!window.confirm("Are you sure you want to delete this order?")) return;
+        
+        setLoading(true);
+        try {
+            await api.deleteOrder(orderIdToDelete);
+            showToast("Order deleted successfully", "success");
+            setSelectedOrder(null);
+            if (trackedOrder && trackedOrder._id === orderIdToDelete) {
+                setTrackedOrder(null);
+            }
+            fetchOrders();
+        } catch (err) {
+            showToast("Failed to delete order: " + err.message, "error");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // Update Order Status (Delivery Partner View)
+    const handlePartnerUpdate = async (orderIdToUpdate, newStatus) => {
+        if (!partnerName.trim()) {
+            showToast("Please enter your name under 'Delivery Partner Name' first!", "warning");
+            return;
+        }
+        
+        // Save partner name to localstorage
+        localStorage.setItem("partnerName", partnerName);
+
+        setLoading(true);
+        try {
+            const payload = {
+                status: newStatus,
+                deliveryPartnerName: partnerName
+            };
+            const updated = await api.updateOrder(orderIdToUpdate, payload);
+            showToast(`Order ${updated.orderId} status set to: ${newStatus}`, "success");
+            fetchOrders();
+        } catch (err) {
+            showToast("Failed to update status: " + err.message, "error");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // Sync state for inputs when selectedOrder changes
+    useEffect(() => {
+        if (selectedOrder) {
+            setAdminStatusUpdate(selectedOrder.status);
+            setAdminPartnerUpdate(selectedOrder.deliveryPartnerName || "");
+        } else {
+            setAdminStatusUpdate("");
+            setAdminPartnerUpdate("");
+        }
+    }, [selectedOrder]);
+
+    // Calculate Analytics
+    const totalCount = orders.length;
+    const deliveredCount = orders.filter(o => o.status === "Delivered").length;
+    const activeCount = orders.filter(o => ["Order Placed", "Preparing", "Out for Delivery"].includes(o.status)).length;
+    const cancelledCount = orders.filter(o => o.status === "Cancelled").length;
+    const totalRevenue = orders
+        .filter(o => o.status !== "Cancelled")
+        .reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+
+    const cityStats = CITIES.map(c => {
+        const cityOrders = orders.filter(o => o.city.toLowerCase() === c.toLowerCase());
+        const revenue = cityOrders.filter(o => o.status !== "Cancelled").reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+        return { city: c, count: cityOrders.length, revenue };
+    });
+
+    const getStatusColor = (status) => {
+        switch (status) {
+            case "Order Placed": return "status-placed";
+            case "Preparing": return "status-preparing";
+            case "Out for Delivery": return "status-outfordelivery";
+            case "Delivered": return "status-delivered";
+            case "Cancelled": return "status-cancelled";
+            default: return "";
+        }
+    };
+
+    const getStatusIcon = (status) => {
+        switch (status) {
+            case "Order Placed": return <ShoppingBag size={16} />;
+            case "Preparing": return <ChefHat size={16} />;
+            case "Out for Delivery": return <Truck size={16} />;
+            case "Delivered": return <CheckCircle2 size={16} />;
+            case "Cancelled": return <XCircle size={16} />;
+            default: return <Clock size={16} />;
+        }
+    };
+
+    return (
+        <div className="delivery-app">
+            {/* SEO title management & Meta details included in app launch */}
+            
+            {/* Toast Notifications */}
+            {toast && (
+                <div className={`toast toast-${toast.type} animate-fade-in`}>
+                    {toast.type === "success" && <CheckCircle2 size={18} className="text-success" />}
+                    {toast.type === "error" && <AlertCircle size={18} className="text-danger" />}
+                    {toast.type === "warning" && <AlertCircle size={18} className="text-warning" />}
+                    {toast.type === "info" && <Clock size={18} style={{ color: "var(--color-info)" }} />}
+                    <span style={{ fontSize: "14px", flexGrow: 1 }}>{toast.message}</span>
+                </div>
+            )}
+
+            {/* Top Navigation / Branding Header */}
+            <header className="main-header">
+                <div className="header-logo">
+                    <div className="logo-pulse">
+                        <Truck size={24} />
+                    </div>
+                    <div>
+                        <h1>BharatExpress</h1>
+                        <p>Real-Time Multi-City Delivery Network</p>
+                    </div>
                 </div>
 
-                {newOrderForm.items.map((item, index) => (
-                  <div key={index} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem', alignItems: 'center' }}>
-                    <input 
-                      type="text" 
-                      placeholder="Item name" 
-                      className="form-input" 
-                      style={{ flex: 2 }}
-                      value={item.name}
-                      onChange={(e) => handleItemChange(index, 'name', e.target.value)}
-                      required
-                    />
-                    <input 
-                      type="number" 
-                      placeholder="Qty" 
-                      min="1" 
-                      className="form-input" 
-                      style={{ flex: 0.6 }}
-                      value={item.quantity}
-                      onChange={(e) => handleItemChange(index, 'quantity', parseInt(e.target.value) || 1)}
-                      required
-                    />
-                    <input 
-                      type="number" 
-                      placeholder="Price" 
-                      min="1" 
-                      className="form-input" 
-                      style={{ flex: 1 }}
-                      value={item.price}
-                      onChange={(e) => handleItemChange(index, 'price', parseInt(e.target.value) || 0)}
-                      required
-                    />
-                    {newOrderForm.items.length > 1 && (
-                      <button 
-                        type="button" 
-                        onClick={() => removeFormItem(index)}
-                        style={{ background: 'none', border: 'none', color: 'var(--accent-red)', cursor: 'pointer', padding: '0.25rem' }}
-                      >
-                        <X size={16} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
+                <div className="header-controls">
+                    {/* Live indicator / Refresh */}
+                    <div className="refresh-controls">
+                        <label className="toggle-container">
+                            <input 
+                                type="checkbox" 
+                                checked={autoRefresh} 
+                                onChange={(e) => setAutoRefresh(e.target.checked)} 
+                            />
+                            <span className="toggle-slider"></span>
+                            <span className="toggle-label">Auto-Refresh (8s)</span>
+                        </label>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                <div className="form-group">
-                  <label className="form-label">Delivery Partner Name</label>
-                  <input 
-                    type="text" 
-                    className="form-input" 
-                    placeholder="e.g. Ramesh Kumar"
-                    value={newOrderForm.deliveryPartnerName}
-                    onChange={(e) => setNewOrderForm(prev => ({ ...prev, deliveryPartnerName: e.target.value }))}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Delivery Partner Phone</label>
-                  <input 
-                    type="text" 
-                    className="form-input" 
-                    placeholder="e.g. +91 9988776655"
-                    value={newOrderForm.deliveryPartnerPhone}
-                    onChange={(e) => setNewOrderForm(prev => ({ ...prev, deliveryPartnerPhone: e.target.value }))}
-                  />
-                </div>
-              </div>
+                        <button 
+                            className={`btn-icon ${loading ? "spinning" : ""}`} 
+                            onClick={fetchOrders}
+                            title="Refresh Now"
+                        >
+                            <RefreshCw size={16} />
+                        </button>
+                    </div>
 
-              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '1.5rem' }}>
-                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-                  Create Order
-                </button>
-                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setIsCreateModalOpen(false)}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
+                    {/* Seed Data Button */}
+                    <button className="btn-seed" onClick={handleSeedDB} disabled={loading}>
+                        <Database size={16} />
+                        <span>Reset & Seed DB</span>
+                    </button>
+                </div>
+            </header>
+
+            {/* Persona Switcher Banner */}
+            <div className="persona-switcher-container">
+                <div className="persona-nav">
+                    <button 
+                        className={`persona-tab ${role === "customer" ? "active" : ""}`}
+                        onClick={() => { setRole("customer"); setSelectedOrder(null); }}
+                    >
+                        <User size={18} />
+                        <div>
+                            <span className="title">Customer Portal</span>
+                            <span className="subtitle">Track & Place Orders</span>
+                        </div>
+                    </button>
+
+                    <button 
+                        className={`persona-tab ${role === "partner" ? "active" : ""}`}
+                        onClick={() => { setRole("partner"); setSelectedOrder(null); }}
+                    >
+                        <Truck size={18} />
+                        <div>
+                            <span className="title">Delivery Partner</span>
+                            <span className="subtitle">Update & Complete Runs</span>
+                        </div>
+                    </button>
+
+                    <button 
+                        className={`persona-tab ${role === "admin" ? "active" : ""}`}
+                        onClick={() => { setRole("admin"); setSelectedOrder(null); }}
+                    >
+                        <Settings size={18} />
+                        <div>
+                            <span className="title">Control Center (Admin)</span>
+                            <span className="subtitle">Supervise & Analyze</span>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            {/* Main Workspace Layout */}
+            <main className="app-content-area">
+                
+                {/* 1. CUSTOMER PORTAL */}
+                {role === "customer" && (
+                    <div className="customer-workspace">
+                        <div className="customer-row">
+                            
+                            {/* Tracking Panel */}
+                            <div className="customer-col track-panel">
+                                <div className="card tracking-card">
+                                    <div className="card-header">
+                                        <h2>Track Your Delivery</h2>
+                                        <p>Check the live progress of any order across India</p>
+                                    </div>
+                                    
+                                    <form onSubmit={handleTrackOrder} className="tracking-form">
+                                        <div className="search-input-group">
+                                            <Search className="search-icon" size={18} />
+                                            <input 
+                                                type="text" 
+                                                placeholder="Enter Order ID (e.g. DEL-738291)"
+                                                value={trackOrderId}
+                                                onChange={(e) => setTrackOrderId(e.target.value)}
+                                            />
+                                            <button type="submit" className="btn-primary" disabled={loading}>
+                                                Track
+                                            </button>
+                                        </div>
+                                    </form>
+
+                                    {/* Tracked Order Result Details */}
+                                    {trackedOrder ? (
+                                        <div className="tracked-order-results animate-fade-in">
+                                            <div className="tracked-order-header">
+                                                <div>
+                                                    <span className="tracked-id-label">ORDER ID</span>
+                                                    <div className="id-holder">
+                                                        <h3>{trackedOrder.orderId}</h3>
+                                                        <button 
+                                                            className="btn-copy" 
+                                                            onClick={() => handleCopy(trackedOrder.orderId)}
+                                                            title="Copy Order ID"
+                                                        >
+                                                            {copiedId === trackedOrder.orderId ? <Check size={14} className="text-success" /> : <Copy size={14} />}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                                <span className={`status-badge-lg ${getStatusColor(trackedOrder.status)}`}>
+                                                    {getStatusIcon(trackedOrder.status)}
+                                                    {trackedOrder.status}
+                                                </span>
+                                            </div>
+
+                                            {/* Step-by-Step Graphical Timeline */}
+                                            {trackedOrder.status === "Cancelled" ? (
+                                                <div className="cancelled-timeline-banner">
+                                                    <XCircle size={32} className="text-danger" />
+                                                    <div>
+                                                        <h4>This order was cancelled</h4>
+                                                        <p>If you have questions, please reach customer support.</p>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="visual-timeline-horizontal">
+                                                    {STATUS_FLOW.map((step, idx) => {
+                                                        const currentIdx = STATUS_FLOW.indexOf(trackedOrder.status);
+                                                        const isCompleted = idx <= currentIdx;
+                                                        const isActive = idx === currentIdx;
+                                                        
+                                                        return (
+                                                            <div key={step} className={`timeline-step ${isCompleted ? "completed" : ""} ${isActive ? "active" : ""}`}>
+                                                                <div className="step-node">
+                                                                    {isCompleted ? <CheckCircle2 size={16} /> : <span>{idx + 1}</span>}
+                                                                </div>
+                                                                <span className="step-label">{step}</span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+
+                                            <div className="tracked-details-grid">
+                                                <div className="detail-item">
+                                                    <span className="lbl">Customer Name</span>
+                                                    <span className="val">{trackedOrder.customerName}</span>
+                                                </div>
+                                                <div className="detail-item">
+                                                    <span className="lbl">City Route</span>
+                                                    <span className="val">{trackedOrder.city}</span>
+                                                </div>
+                                                <div className="detail-item">
+                                                    <span className="lbl">Delivery Partner</span>
+                                                    <span className="val">
+                                                        {trackedOrder.deliveryPartnerName ? (
+                                                            <span className="has-partner">
+                                                                <Truck size={14} /> {trackedOrder.deliveryPartnerName}
+                                                            </span>
+                                                        ) : (
+                                                            <span className="no-partner">Assigning partner...</span>
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                <div className="detail-item">
+                                                    <span className="lbl">Total Amount</span>
+                                                    <span className="val text-highlight"><IndianRupee size={14} />{trackedOrder.totalAmount}</span>
+                                                </div>
+                                                <div className="detail-item span-2">
+                                                    <span className="lbl">Delivery Address</span>
+                                                    <span className="val">{trackedOrder.deliveryAddress}</span>
+                                                </div>
+                                            </div>
+
+                                            <div className="items-list-container">
+                                                <h4>Items Ordered</h4>
+                                                <div className="items-table">
+                                                    {trackedOrder.items && trackedOrder.items.map((item, i) => (
+                                                        <div key={i} className="item-row">
+                                                            <span>{item.name} <strong className="text-secondary">x{item.quantity}</strong></span>
+                                                            <span><IndianRupee size={12} />{item.price * item.quantity}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            {/* Allow Cancel if Placed or Preparing */}
+                                            {["Order Placed", "Preparing"].includes(trackedOrder.status) && (
+                                                <div className="cancel-actions">
+                                                    <button 
+                                                        className="btn-danger-outline" 
+                                                        onClick={() => {
+                                                            if (window.confirm("Cancel this order?")) {
+                                                                handlePartnerUpdate(trackedOrder._id, "Cancelled");
+                                                            }
+                                                        }}
+                                                    >
+                                                        Cancel Order
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <div className="empty-tracking">
+                                            <Search size={40} className="text-muted" />
+                                            <p>No active order tracked yet. Enter an ID above, or pick one from the recent orders below.</p>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* My Recent Orders Local List */}
+                                <div className="card recent-orders-card">
+                                    <div className="card-header">
+                                        <h3>Recent Network Orders</h3>
+                                        <p>Select any order from the live system to track it</p>
+                                    </div>
+                                    {orders.length === 0 ? (
+                                        <p className="no-data">No orders available. Use "Reset & Seed DB" to load samples.</p>
+                                    ) : (
+                                        <div className="recent-orders-list">
+                                            {orders.slice(0, 5).map(o => (
+                                                <div 
+                                                    key={o._id} 
+                                                    className={`recent-order-item ${trackedOrder?.orderId === o.orderId ? "selected" : ""}`}
+                                                    onClick={() => {
+                                                        setTrackOrderId(o.orderId);
+                                                        setTrackedOrder(o);
+                                                    }}
+                                                >
+                                                    <div className="info">
+                                                        <span className="order-id">{o.orderId}</span>
+                                                        <span className="cust">{o.customerName} ({o.city})</span>
+                                                    </div>
+                                                    <span className={`status-tag ${getStatusColor(o.status)}`}>
+                                                        {o.status}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Place New Order Panel */}
+                            <div className="customer-col form-panel">
+                                <div className="card order-form-card">
+                                    <div className="card-header">
+                                        <h2>Place a New Order</h2>
+                                        <p>Send a fresh delivery run to any city in India</p>
+                                    </div>
+
+                                    {/* Quick Combo Selections */}
+                                    <div className="combos-section">
+                                        <span className="section-label">Quick Combos:</span>
+                                        <div className="combo-buttons">
+                                            {QUICK_COMBOS.map(c => (
+                                                <button 
+                                                    key={c.name} 
+                                                    type="button" 
+                                                    className="btn-combo-pill"
+                                                    onClick={() => applyCombo(c)}
+                                                >
+                                                    {c.name}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <form onSubmit={handlePlaceOrder} className="order-creation-form">
+                                        <div className="form-group">
+                                            <label>Customer Name</label>
+                                            <input 
+                                                type="text" 
+                                                placeholder="Enter Full Name" 
+                                                value={newCustomerName}
+                                                onChange={(e) => setNewCustomerName(e.target.value)}
+                                                required
+                                            />
+                                        </div>
+
+                                        <div className="form-row-2">
+                                            <div className="form-group">
+                                                <label>Delivery City</label>
+                                                <select value={newCity} onChange={(e) => setNewCity(e.target.value)}>
+                                                    {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                                                </select>
+                                            </div>
+                                            <div className="form-group">
+                                                <label>Delivery Address</label>
+                                                <input 
+                                                    type="text" 
+                                                    placeholder="Street Name, Area" 
+                                                    value={newAddress}
+                                                    onChange={(e) => setNewAddress(e.target.value)}
+                                                    required
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {/* Menu Selection list */}
+                                        <div className="menu-selector-container">
+                                            <label className="menu-lbl">Select Items & Quantities</label>
+                                            <div className="menu-items-grid">
+                                                {MENU_ITEMS.map(item => {
+                                                    const qty = newItems[item.id] || 0;
+                                                    return (
+                                                        <div key={item.id} className="menu-qty-row">
+                                                             <img src={item.image} alt={item.name} className="item-photo" />
+                                                             <div className="item-name-price">
+                                                                 <span className="n">{item.name}</span>
+                                                                 <span className="d">{item.desc}</span>
+                                                                 <span className="p"><IndianRupee size={10} />{item.price}</span>
+                                                             </div>
+                                                            <div className="qty-controls">
+                                                                <button 
+                                                                    type="button" 
+                                                                    className="btn-qty" 
+                                                                    onClick={() => adjustItemQty(item.id, -1)}
+                                                                >
+                                                                    -
+                                                                </button>
+                                                                <span className="qty-val">{qty}</span>
+                                                                <button 
+                                                                    type="button" 
+                                                                    className="btn-qty" 
+                                                                    onClick={() => adjustItemQty(item.id, 1)}
+                                                                >
+                                                                    +
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+
+                                        {/* Total Summary */}
+                                        <div className="form-total-summary">
+                                            <span>Order Total:</span>
+                                            <span className="total-price">
+                                                <IndianRupee size={18} />
+                                                {MENU_ITEMS.reduce((sum, item) => sum + (item.price * (newItems[item.id] || 0)), 0)}
+                                            </span>
+                                        </div>
+
+                                        <button type="submit" className="btn-primary btn-block" disabled={loading}>
+                                            <Plus size={18} />
+                                            <span>Place Order</span>
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* 2. DELIVERY PARTNER WORKSPACE */}
+                {role === "partner" && (
+                    <div className="partner-workspace">
+                        <div className="partner-controls-card card">
+                            <div className="partner-settings-row">
+                                <div className="setting-group">
+                                    <label>Your Operational Name</label>
+                                    <div className="input-with-icon">
+                                        <User size={16} />
+                                        <input 
+                                            type="text" 
+                                            placeholder="Enter Your Name (e.g. Satish Kumar)"
+                                            value={partnerName}
+                                            onChange={(e) => setPartnerName(e.target.value)}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="setting-group">
+                                    <label>Operational City Route</label>
+                                    <div className="input-with-icon">
+                                        <MapPin size={16} />
+                                        <select value={partnerCity} onChange={(e) => setPartnerCity(e.target.value)}>
+                                            {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div className="role-guide-banner">
+                                <p><strong>Delivery Partner Mode:</strong> Select your name and city route. You can view all orders routed to your city. You can assign yourself as the partner, set status to "Out for Delivery" and complete runs by setting status to "Delivered".</p>
+                            </div>
+                        </div>
+
+                        <div className="split-workspace">
+                            {/* List of orders in Partner's City */}
+                            <div className="workspace-column list-col">
+                                <div className="card list-card">
+                                    <div className="card-header">
+                                        <h2>Active Orders in {partnerCity}</h2>
+                                        <p>Select an order to update delivery status</p>
+                                    </div>
+
+                                    {orders.filter(o => o.city.toLowerCase() === partnerCity.toLowerCase()).length === 0 ? (
+                                        <div className="no-orders-banner">
+                                            <ShoppingBag size={32} className="text-muted" />
+                                            <p>No orders found for {partnerCity}. Try changing cities, placing a new order for {partnerCity}, or seeding data.</p>
+                                        </div>
+                                    ) : (
+                                        <div className="orders-table-wrapper">
+                                            <table className="orders-table">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Order ID</th>
+                                                        <th>Customer</th>
+                                                        <th>Status</th>
+                                                        <th>Partner Assigned</th>
+                                                        <th>Total Amount</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {orders
+                                                        .filter(o => o.city.toLowerCase() === partnerCity.toLowerCase())
+                                                        .map(o => (
+                                                            <tr 
+                                                                key={o._id}
+                                                                className={selectedOrder?._id === o._id ? "selected-row" : ""}
+                                                                onClick={() => setSelectedOrder(o)}
+                                                            >
+                                                                <td>
+                                                                    <span className="order-id-link">{o.orderId}</span>
+                                                                </td>
+                                                                <td>{o.customerName}</td>
+                                                                <td>
+                                                                    <span className={`status-badge ${getStatusColor(o.status)}`}>
+                                                                        {o.status}
+                                                                    </span>
+                                                                </td>
+                                                                <td>
+                                                                    {o.deliveryPartnerName ? (
+                                                                        <span className="text-highlight">{o.deliveryPartnerName}</span>
+                                                                    ) : (
+                                                                        <span className="text-muted">Unassigned</span>
+                                                                    )}
+                                                                </td>
+                                                                <td><IndianRupee size={12} />{o.totalAmount}</td>
+                                                            </tr>
+                                                        ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Update status panel */}
+                            <div className="workspace-column details-col">
+                                <div className="card details-card">
+                                    {selectedOrder ? (
+                                        <div className="order-full-details animate-fade-in">
+                                            <div className="details-header">
+                                                <div>
+                                                    <span className="lbl">ORDER ID</span>
+                                                    <h2>{selectedOrder.orderId}</h2>
+                                                </div>
+                                                <span className={`status-badge-lg ${getStatusColor(selectedOrder.status)}`}>
+                                                    {selectedOrder.status}
+                                                </span>
+                                            </div>
+
+                                            <div className="details-meta-list">
+                                                <div className="meta-row">
+                                                    <span className="m-lbl">Customer:</span>
+                                                    <span className="m-val">{selectedOrder.customerName}</span>
+                                                </div>
+                                                <div className="meta-row">
+                                                    <span className="m-lbl">Address:</span>
+                                                    <span className="m-val">{selectedOrder.deliveryAddress}</span>
+                                                </div>
+                                                <div className="meta-row">
+                                                    <span className="m-lbl">City Route:</span>
+                                                    <span className="m-val">{selectedOrder.city}</span>
+                                                </div>
+                                                <div className="meta-row">
+                                                    <span className="m-lbl">Partner:</span>
+                                                    <span className="m-val">
+                                                        {selectedOrder.deliveryPartnerName || "Unassigned"}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            {/* Action Buttons for Delivery Partner */}
+                                            <div className="partner-action-box">
+                                                <h3>Update Order Progress</h3>
+                                                <p className="sub">Use the buttons below to drive the real-time status update flow.</p>
+                                                
+                                                {!partnerName.trim() ? (
+                                                    <div className="alert-message warning">
+                                                        <AlertCircle size={16} />
+                                                        <span>Please enter your operational name above to activate controls.</span>
+                                                    </div>
+                                                ) : (
+                                                    <div className="partner-buttons-grid">
+                                                        {selectedOrder.status === "Order Placed" && (
+                                                            <button 
+                                                                className="btn-action status-preparing"
+                                                                onClick={() => handlePartnerUpdate(selectedOrder._id, "Preparing")}
+                                                            >
+                                                                <ChefHat size={16} />
+                                                                Accept & Start Preparing
+                                                            </button>
+                                                        )}
+
+                                                        {(selectedOrder.status === "Order Placed" || selectedOrder.status === "Preparing") && (
+                                                            <button 
+                                                                className="btn-action status-outfordelivery"
+                                                                onClick={() => handlePartnerUpdate(selectedOrder._id, "Out for Delivery")}
+                                                            >
+                                                                <Truck size={16} />
+                                                                Go Out for Delivery
+                                                            </button>
+                                                        )}
+
+                                                        {selectedOrder.status === "Out for Delivery" && (
+                                                            <button 
+                                                                className="btn-action status-delivered"
+                                                                onClick={() => handlePartnerUpdate(selectedOrder._id, "Delivered")}
+                                                            >
+                                                                <CheckCircle2 size={16} />
+                                                                Mark as Delivered
+                                                            </button>
+                                                        )}
+
+                                                        {["Delivered", "Cancelled"].includes(selectedOrder.status) && (
+                                                            <div className="alert-message success">
+                                                                <CheckCircle2 size={16} />
+                                                                <span>This delivery run is closed ({selectedOrder.status}).</span>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            <div className="items-list-container">
+                                                <h4>Items List</h4>
+                                                <div className="items-table">
+                                                    {selectedOrder.items && selectedOrder.items.map((item, i) => (
+                                                        <div key={i} className="item-row">
+                                                            <span>{item.name} x{item.quantity}</span>
+                                                            <span><IndianRupee size={12} />{item.price * item.quantity}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="empty-details">
+                                            <Truck size={48} className="text-muted" />
+                                            <p>Select an order from the list to view route coordinates and update delivery milestones.</p>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* 3. CONTROL CENTER (ADMIN VIEW) */}
+                {role === "admin" && (
+                    <div className="admin-workspace">
+                        
+                        {/* High level Metrics */}
+                        <section className="metrics-grid">
+                            <div className="metric-card bg-primary-glow">
+                                <div className="meta">
+                                    <h3>Total Orders</h3>
+                                    <span className="count">{totalCount}</span>
+                                </div>
+                                <div className="icon">
+                                    <ShoppingBag size={24} />
+                                </div>
+                            </div>
+
+                            <div className="metric-card bg-success-glow">
+                                <div className="meta">
+                                    <h3>Delivered</h3>
+                                    <span className="count">{deliveredCount}</span>
+                                    <span className="lbl-pct">
+                                        {totalCount > 0 ? Math.round((deliveredCount / totalCount) * 100) : 0}% success rate
+                                    </span>
+                                </div>
+                                <div className="icon text-success">
+                                    <CheckCircle2 size={24} />
+                                </div>
+                            </div>
+
+                            <div className="metric-card bg-warning-glow">
+                                <div className="meta">
+                                    <h3>Active Runs</h3>
+                                    <span className="count">{activeCount}</span>
+                                    <span className="lbl-pct">In transit / preparing</span>
+                                </div>
+                                <div className="icon text-warning">
+                                    <Clock size={24} />
+                                </div>
+                            </div>
+
+                            <div className="metric-card bg-info-glow">
+                                <div className="meta">
+                                    <h3>Total Revenue</h3>
+                                    <span className="count"><IndianRupee size={22} />{totalRevenue}</span>
+                                    <span className="lbl-pct">Excluding cancelled</span>
+                                </div>
+                                <div className="icon text-info">
+                                    <IndianRupee size={24} />
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* Search and Filters Bar */}
+                        <div className="filter-card card">
+                            <div className="filter-controls-grid">
+                                <div className="filter-group">
+                                    <label>Search Orders</label>
+                                    <div className="search-bar">
+                                        <Search size={16} />
+                                        <input 
+                                            type="text" 
+                                            placeholder="Search ID, customer name..." 
+                                            value={searchTerm}
+                                            onChange={(e) => setSearchTerm(e.target.value)}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="filter-group">
+                                    <label>Filter by City</label>
+                                    <select value={filterCity} onChange={(e) => setFilterCity(e.target.value)}>
+                                        <option value="All">All Cities</option>
+                                        {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                                    </select>
+                                </div>
+
+                                <div className="filter-group">
+                                    <label>Filter by Status</label>
+                                    <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+                                        <option value="All">All Statuses</option>
+                                        <option value="Order Placed">Order Placed</option>
+                                        <option value="Preparing">Preparing</option>
+                                        <option value="Out for Delivery">Out for Delivery</option>
+                                        <option value="Delivered">Delivered</option>
+                                        <option value="Cancelled">Cancelled</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Admin Workspace Columns */}
+                        <div className="split-workspace">
+                            
+                            {/* Left Col: Master Orders List */}
+                            <div className="workspace-column list-col">
+                                <div className="card list-card">
+                                    <div className="card-header">
+                                        <h2>Master Orders Ledger</h2>
+                                        <p>Overview of all logistics across Indian cities</p>
+                                    </div>
+
+                                    {orders.length === 0 ? (
+                                        <div className="no-orders-banner">
+                                            <ShoppingBag size={32} className="text-muted" />
+                                            <p>No orders matched your search criteria. Clear filters or seed data.</p>
+                                        </div>
+                                    ) : (
+                                        <div className="orders-table-wrapper">
+                                            <table className="orders-table">
+                                                <thead>
+                                                    <tr>
+                                                        <th>ID</th>
+                                                        <th>Customer</th>
+                                                        <th>City</th>
+                                                        <th>Status</th>
+                                                        <th>Amt</th>
+                                                        <th>Partner</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {orders.map(o => (
+                                                        <tr 
+                                                            key={o._id}
+                                                            className={selectedOrder?._id === o._id ? "selected-row" : ""}
+                                                            onClick={() => setSelectedOrder(o)}
+                                                        >
+                                                            <td><span className="order-id-link">{o.orderId}</span></td>
+                                                            <td>{o.customerName}</td>
+                                                            <td>{o.city}</td>
+                                                            <td>
+                                                                <span className={`status-badge ${getStatusColor(o.status)}`}>
+                                                                    {o.status}
+                                                                </span>
+                                                            </td>
+                                                            <td><IndianRupee size={10} />{o.totalAmount}</td>
+                                                            <td>{o.deliveryPartnerName || <em className="text-muted">None</em>}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Right Col: Admin Management Controls */}
+                            <div className="workspace-column details-col">
+                                <div className="card details-card">
+                                    {selectedOrder ? (
+                                        <div className="order-full-details animate-fade-in">
+                                            <div className="details-header">
+                                                <div>
+                                                    <span className="lbl">MANAGE ORDER</span>
+                                                    <h2>{selectedOrder.orderId}</h2>
+                                                </div>
+                                                <button 
+                                                    className="btn-danger-icon" 
+                                                    onClick={() => handleAdminDelete(selectedOrder._id)}
+                                                    title="Delete Order"
+                                                >
+                                                    <Trash2 size={16} />
+                                                </button>
+                                            </div>
+
+                                            {/* Admin update form */}
+                                            <div className="admin-editor-section">
+                                                <h3>Override Order State</h3>
+                                                
+                                                <div className="form-group">
+                                                    <label>Set Status</label>
+                                                    <select 
+                                                        value={adminStatusUpdate} 
+                                                        onChange={(e) => setAdminStatusUpdate(e.target.value)}
+                                                    >
+                                                        <option value="Order Placed">Order Placed</option>
+                                                        <option value="Preparing">Preparing</option>
+                                                        <option value="Out for Delivery">Out for Delivery</option>
+                                                        <option value="Delivered">Delivered</option>
+                                                        <option value="Cancelled">Cancelled</option>
+                                                    </select>
+                                                </div>
+
+                                                <div className="form-group">
+                                                    <label>Delivery Partner Assigned</label>
+                                                    <input 
+                                                        type="text" 
+                                                        placeholder="Delivery Agent Name"
+                                                        value={adminPartnerUpdate}
+                                                        onChange={(e) => setAdminPartnerUpdate(e.target.value)}
+                                                    />
+                                                </div>
+
+                                                <button 
+                                                    className="btn-primary btn-block" 
+                                                    onClick={() => handleAdminUpdate(selectedOrder._id)}
+                                                    disabled={loading}
+                                                >
+                                                    Apply System Updates
+                                                </button>
+                                            </div>
+
+                                            {/* Details Breakdown */}
+                                            <div className="details-meta-list" style={{ borderTop: "1px solid var(--border-color)", pt: "16px", mt: "16px" }}>
+                                                <div className="meta-row">
+                                                    <span className="m-lbl">Customer:</span>
+                                                    <span className="m-val">{selectedOrder.customerName}</span>
+                                                </div>
+                                                <div className="meta-row">
+                                                    <span className="m-lbl">City Hub:</span>
+                                                    <span className="m-val">{selectedOrder.city}</span>
+                                                </div>
+                                                <div className="meta-row">
+                                                    <span className="m-lbl">Address:</span>
+                                                    <span className="m-val">{selectedOrder.deliveryAddress}</span>
+                                                </div>
+                                                <div className="meta-row">
+                                                    <span className="m-lbl">Total Amt:</span>
+                                                    <span className="m-val text-highlight"><IndianRupee size={12} />{selectedOrder.totalAmount}</span>
+                                                </div>
+                                            </div>
+
+                                            <div className="items-list-container">
+                                                <h4>Items ({selectedOrder.items?.length || 0})</h4>
+                                                <div className="items-table">
+                                                    {selectedOrder.items && selectedOrder.items.map((item, i) => (
+                                                        <div key={i} className="item-row">
+                                                            <span>{item.name} x{item.quantity}</span>
+                                                            <span><IndianRupee size={12} />{item.price * item.quantity}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="empty-details">
+                                            <Settings size={48} className="text-muted" />
+                                            <p>Select any order from the system ledger to override statuses, delete records, or assign delivery partners.</p>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* City Distribution Visualizer */}
+                        <section className="card stats-visualizer-card" style={{ marginTop: "24px" }}>
+                            <div className="card-header">
+                                <h2>Logistics Volume by City Route</h2>
+                                <p>Revenue and order load per Indian metropolitan hub</p>
+                            </div>
+                            
+                            <div className="stats-bars-container">
+                                {cityStats.map(stat => {
+                                    const maxCount = Math.max(...cityStats.map(s => s.count), 1);
+                                    const pctWidth = (stat.count / maxCount) * 100;
+                                    return (
+                                        <div key={stat.city} className="city-stat-row">
+                                            <span className="city-name">{stat.city}</span>
+                                            <div className="bar-track">
+                                                <div 
+                                                    className="bar-fill" 
+                                                    style={{ width: `${pctWidth}%` }}
+                                                ></div>
+                                            </div>
+                                            <span className="stats-values">
+                                                <strong>{stat.count}</strong> orders (<IndianRupee size={10} />{stat.revenue})
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </section>
+
+                    </div>
+                )}
+            </main>
         </div>
-      )}
-
-      {/* Footer */}
-      <footer style={{ marginTop: 'auto', borderTop: '1px solid var(--border)', padding: '1.5rem 2rem', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)', backgroundColor: 'var(--bg-secondary)' }}>
-        <p>© 2026 IndiaExpress Deliveries. All Rights Reserved. Powered by MERN + Vercel Serverless.</p>
-        <p style={{ marginTop: '0.25rem' }}>Live tracking operational across Mumbai, Delhi, Bangalore, Kolkata, Chennai, Hyderabad, Pune, and Jaipur.</p>
-      </footer>
-    </div>
-  );
+    );
 }
 
 export default App;
